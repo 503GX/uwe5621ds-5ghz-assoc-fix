@@ -9,7 +9,7 @@
 ## 一句话结论
 
 **根因**：驱动把 wpa_supplicant 的整包关联 IE（RSN + Extended Capabilities + Supported Operating Classes，58 字节）经 `WIFI_CMD_SET_IE` 发给 CP 固件后，固件在生成 5 GHz assoc request 时把 **VHT Capabilities IE 长度写成了 `0x2c`（44，应为 `0x0c`=12）**，吞掉了后面的 RSN IE 和部分 OpClass IE，AP 因此返回 `status_code=1` 或 deauth `reason 13 (INVALID_IE)`。
-**修复**：关联时只把 **RSN IE** 通过 `SET_IE` 发给固件；扫描时跳过 probe request 的 `SET_IE`。改一处 `unisocwifi/cfg80211.c`，重新编译 `sprdwl_ng.ko` 并重启即可。修复后 `503_5Gggg` 5 GHz ch157/5785 MHz 关联成功、VHT80 2x2 780 Mbps。
+**修复**：关联时只把 **RSN IE** 通过 `SET_IE` 发给固件；扫描时跳过 probe request 的 `SET_IE`。改一处 `unisocwifi/cfg80211.c`，重新编译 `sprdwl_ng.ko` 并重启即可。修复后 5 GHz AP（ch157/5785 MHz）关联成功、VHT80 2x2 780 Mbps。
 
 ---
 
