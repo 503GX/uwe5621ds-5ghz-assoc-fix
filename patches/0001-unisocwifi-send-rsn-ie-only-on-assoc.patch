@@ -1,0 +1,82 @@
+diff --git a/unisocwifi/cfg80211.c b/unisocwifi/cfg80211.c
+index c8fd5cb..6da969b 100644
+--- a/unisocwifi/cfg80211.c
++++ b/unisocwifi/cfg80211.c
+@@ -1877,19 +1877,11 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
+ 	}
+ #endif
+ 
+-	/* set WPS ie */
++	/* Probe SET_IE from wpa_supplicant can crash CP; plain scan still works */
+ 	if (request->ie_len > 0) {
+-		if (request->ie_len > 255) {
+-			wl_ndev_log(L_ERR, vif->ndev, "%s invalid len: %zu\n", __func__,
+-				   request->ie_len);
+-			ret = -EOPNOTSUPP;
+-			goto err;
+-		}
+-
+-		ret = sprdwl_set_ie(priv, vif->ctx_id, SPRDWL_IE_PROBE_REQ,
+-				    request->ie, request->ie_len);
+-		if (ret)
+-			goto err;
++		wl_ndev_log(L_ERR, vif->ndev,
++			    "%s skip probe SET_IE len %zu\n", __func__,
++			    request->ie_len);
+ 	}
+ 
+ 	for (i = 0; i < request->n_channels; i++) {
+@@ -2217,6 +2209,32 @@ out:
+ 	return ret;
+ }
+ 
++/* Full assoc SET_IE can crash CP; WPA2 needs RSN element in assoc req */
++static int sprdwl_set_assoc_rsn_ie(struct sprdwl_priv *priv, u8 ctx_id,
++				   const u8 *ie, size_t ie_len)
++{
++	const u8 *pos = ie, *end = ie + ie_len;
++	const u8 *rsn = NULL;
++	size_t rsn_len = 0;
++
++	while (pos + 2 <= end) {
++		u8 elen = pos[1];
++
++		if (pos + 2 + elen > end)
++			break;
++		if (pos[0] == WLAN_EID_RSN) {
++			rsn = pos;
++			rsn_len = 2 + elen;
++			break;
++		}
++		pos += 2 + elen;
++	}
++	if (!rsn_len)
++		return 0;
++
++	return sprdwl_set_ie(priv, ctx_id, SPRDWL_IE_ASSOC_REQ, rsn, rsn_len);
++}
++
+ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 				   struct cfg80211_connect_params *sme)
+ {
+@@ -2267,11 +2285,16 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 		sprdwl_cfg80211_disconnect(wiphy, ndev, 3);
+ 	}
+ 
+-	/* Set wps ie */
++	/* Only send RSN IE to CP. Sending the whole wpa IE blob (RSN+ExtCap+
++	 * OpClass) makes the firmware emit a malformed VHT Capabilities IE
++	 * (length 0x2c instead of 0x0c), so APs reject the assoc with
++	 * status_code=1 or deauth reason 13 (INVALID_IE).
++	 */
+ 	if (sme->ie_len > 0) {
+-		wl_ndev_log(L_DBG, ndev, "set assoc req ie, len %zx\n", sme->ie_len);
+-		ret = sprdwl_set_ie(vif->priv, vif->ctx_id, SPRDWL_IE_ASSOC_REQ,
+-				    sme->ie, sme->ie_len);
++		wl_ndev_log(L_DBG, ndev, "set assoc req RSN ie only, len %zx\n",
++			    sme->ie_len);
++		ret = sprdwl_set_assoc_rsn_ie(vif->priv, vif->ctx_id,
++					      sme->ie, sme->ie_len);
+ 		if (ret)
+ 			goto err;
+ 	}
